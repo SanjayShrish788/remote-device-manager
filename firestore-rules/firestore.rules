@@ -1,0 +1,56 @@
+rules_version = '2';
+
+// Security rules for the `devices` collection (see docs/architecture.md for
+// the full schema). Only the Flutter app's client SDK is bound by these -
+// the laptop agent uses the Admin SDK and bypasses them entirely.
+//
+// Model: a device starts with no owner_uid. Any signed-in user may read an
+// unclaimed device and claim it (set owner_uid to their own uid, once).
+// After that, only the owning uid may read it or send it commands.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /devices/{deviceId} {
+
+      allow read: if isSignedIn() && (isUnclaimed() || isOwner());
+
+      // Claiming: the only field allowed to change is owner_uid, and only to
+      // your own uid. Once set, this rule can never apply again (isUnclaimed
+      // becomes false), so a device cannot be re-claimed out from under its
+      // owner.
+      allow update: if isSignedIn() && isUnclaimed()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner_uid'])
+        && request.resource.data.owner_uid == request.auth.uid;
+
+      // Sending a command: only the owner may change command/command_id/status,
+      // and only to start a new pending command - never to mark it executed/
+      // failed/acknowledged directly (that's the agent's job, via Admin SDK).
+      allow update: if isSignedIn() && isOwner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['command', 'command_id', 'status'])
+        && request.resource.data.status == 'pending';
+
+      // Device documents are provisioned by the laptop agent (Admin SDK) or
+      // the Firebase console, never by the app.
+      allow create, delete: if false;
+
+      function isSignedIn() {
+        return request.auth != null;
+      }
+      function isUnclaimed() {
+        return !('owner_uid' in resource.data) || resource.data.owner_uid == null;
+      }
+      function isOwner() {
+        return 'owner_uid' in resource.data && resource.data.owner_uid == request.auth.uid;
+      }
+
+      // History of executed/failed actions, written only by the agent's Admin
+      // SDK (which bypasses these rules entirely). The client can read its own
+      // device's log but can never write to it - that's what makes it a
+      // trustworthy history rather than something a client could fabricate.
+      match /activity_logs/{logId} {
+        allow read: if isSignedIn()
+          && get(/databases/$(database)/documents/devices/$(deviceId)).data.owner_uid == request.auth.uid;
+        allow write: if false;
+      }
+    }
+  }
+}

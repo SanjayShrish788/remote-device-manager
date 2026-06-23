@@ -1,0 +1,23 @@
+# Secrets - never commit these
+laptop-agent/config/.env
+laptop-agent/config/serviceAccountKey.json
+mobile-app/android/app/google-services.json
+
+# Built APKs (distributed via GitHub Releases instead)
+*.apk
+
+# Runtime logs
+laptop-agent/logs/*.log
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+
+# OS noise
+.DS_Store
+Thumbs.db
